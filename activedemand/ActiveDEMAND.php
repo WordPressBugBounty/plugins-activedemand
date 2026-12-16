@@ -4,7 +4,7 @@
  * Plugin Name: ActiveDEMAND
  * Plugin URI: https://www2.activedemand.com/s/Gnf5n
  * Description: Adds the <a href="https://www2.activedemand.com/s/SW5nU">ActiveDEMAND</a> tracking script to your website. Add custom popups, use shortcodes to embed webforms and dynamic website content.
- * Version: 0.2.47
+ * Version: 0.2.48
  * Author: JumpDEMAND Inc.
  * Author URI: https://www2.activedemand.com/s/SW5nU
  * Text Domain: active-demand
@@ -15,7 +15,9 @@
 namespace ActiveDemand;
 
 
-define(__NAMESPACE__ . '\ACTIVEDEMAND_VER', '0.2.47');
+define(__NAMESPACE__ . '\ACTIVEDEMAND_VER', '0.2.48');
+// How long a verified Access Control login is trusted before ActiveDEMAND is asked again.
+define(__NAMESPACE__ . '\ACTIVEDEMAND_ACCESS_STATUS_TTL', 5 * 60);
 define(__NAMESPACE__ . "\PLUGIN_VENDOR", "ActiveDEMAND");
 define(__NAMESPACE__ . "\PLUGIN_VENDOR_LINK", "https://1jp.cc/s/SW5nU");
 define(__NAMESPACE__ . "\PREFIX", 'activedemand');
@@ -1197,26 +1199,57 @@ function activedemand_matches_redirect()
     }
 }
 
+/**
+ * Returns the visitor's login time for an Access Control custom field, or false when they are not logged in.
+ *
+ * The acf_session_<id> cookie is encrypted by ActiveDEMAND and can only be verified there, so every
+ * answer comes from contacts/login_status. A positive answer is cached server-side, keyed on a hash
+ * of the session cookie, for ACTIVEDEMAND_ACCESS_STATUS_TTL seconds. Nothing the visitor's browser
+ * sends is ever treated as proof of login on its own.
+ */
 function get_access_login_status($object_id)
 {
-    $activedemand_appkey = activedemand_api_key();
-    $loggin_status = false;
-    if (isset($_COOKIE['acf_session_' . $object_id]) && !isset($_COOKIE['acf_access_login_status_' . $object_id])) {
-        $login_status_url = activedemand_api_url("contacts/login_status.xml") . "?api-key=" . $activedemand_appkey . "";
-        $args = array('cookie' => sanitize_text_field($_COOKIE['acf_session_' . $object_id]), 'custom_field_type_id' => $object_id);
-        $timeout = 10;
-        $login_status_str = activedemand_postHTML($login_status_url, $args, $timeout);
-        $login_response = simplexml_load_string($login_status_str);
-        $basedomain = activedemand_get_basedomain();
-        if ((isset($login_response->{'login-at'}) && !empty($login_response->{'login-at'}))) {
-            $loggin_status = $login_response->{'login-at'};
-            set_cookie('acf_access_login_status_' . $object_id, $loggin_status, 0, '/', $basedomain);
-        }
-    } elseif (isset($_COOKIE['acf_access_login_status_' . $object_id])) {
-        $loggin_status = sanitize_text_field($_COOKIE['acf_session_' . $object_id]);
+    $session_cookie = 'acf_session_' . $object_id;
+    if (empty($_COOKIE[$session_cookie])) {
+        return false;
     }
 
-    return $loggin_status;
+    $session = sanitize_text_field($_COOKIE[$session_cookie]);
+    if ($session === '') {
+        return false;
+    }
+
+    $cache_key = 'ad_acl_' . hash('sha256', $object_id . '|' . $session);
+    $cached = get_transient($cache_key);
+    if ($cached !== false && $cached !== '') {
+        return $cached;
+    }
+
+    $activedemand_appkey = activedemand_api_key();
+    $login_status_url = activedemand_api_url("contacts/login_status.xml") . "?api-key=" . $activedemand_appkey . "";
+    $args = array('cookie' => $session, 'custom_field_type_id' => $object_id);
+    $login_status_str = activedemand_postHTML($login_status_url, $args, 10);
+    if (!is_string($login_status_str) || $login_status_str === '') {
+        return false;
+    }
+
+    $previous = libxml_use_internal_errors(true);
+    $login_response = simplexml_load_string($login_status_str);
+    libxml_clear_errors();
+    libxml_use_internal_errors($previous);
+
+    if ($login_response === false || !isset($login_response->{'login-at'})) {
+        return false;
+    }
+
+    $login_at = trim((string) $login_response->{'login-at'});
+    if ($login_at === '') {
+        return false;
+    }
+
+    set_transient($cache_key, $login_at, ACTIVEDEMAND_ACCESS_STATUS_TTL);
+
+    return $login_at;
 }
 function set_cookie($cookie_name, $cookie_value, $expiry, $path, $domain, $secure = true, $httponly = true, $samesite = 'Lax')
 {

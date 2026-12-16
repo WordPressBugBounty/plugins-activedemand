@@ -2,8 +2,8 @@
 Contributors: jumpdemand
 Tags: tracking script, plugin, opt in forms, popup builder, dynamic content, geo-ip, click to call, Web Forms, Contact Form, marketing, web form creator, webform, form builder, GeoIP, optinmonster alternative, unbounce alternative
 Requires at least: 2.8
-Tested up to: 6.8
-Stable tag: 0.2.47
+Tested up to: 7.2
+Stable tag: 0.2.48
 
 
 
@@ -44,6 +44,9 @@ Fully automate your marketing with <a href="https://www2.activedemand.com/s/vaiX
 
 
 == Changelog ==
+= 0.2.48 =
+Security fix: Access Control now confirms every member login with ActiveDEMAND instead of trusting browser cookies
+
 = 0.2.47 =
 Fixed security vulnerability and tightened access controls
 Made plugin fully translation-ready
